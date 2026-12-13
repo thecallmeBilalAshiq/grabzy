@@ -150,7 +150,7 @@ docker run -d -p 8000:8000 --name grabzy grabzy
 |:--|:--|:--|
 | `HOST` | `127.0.0.1` (`0.0.0.0` in Docker) | Address to listen on |
 | `PORT` | `8000` | Port to listen on |
-| `WORKERS` | `3` | Downloads that run at the same time |
+| `WORKERS` | `5` | Downloads that run at the same time |
 
 > **Note:** Some sites (YouTube especially) limit downloads from cloud data centers. Home and office connections work best.
 
@@ -269,3 +269,5 @@ This repository is public **for viewing only**. You may not use, copy, modify, h
 </table>
 
 <br>
+
+</div>
