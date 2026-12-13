@@ -1,0 +1,19 @@
+name: Docker
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t grabzy .
+      - name: Smoke test (container starts and serves the page)
+        run: |
+          docker run -d -p 8000:8000 --name grabzy grabzy
+          for i in $(seq 1 30); do curl -sf localhost:8000/ >/dev/null && break; sleep 1; done
+          curl -sf localhost:8000/ | grep -q Grabzy
+          docker exec grabzy ffmpeg -version >/dev/null
+          docker exec grabzy deno --version
