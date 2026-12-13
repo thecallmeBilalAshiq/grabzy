@@ -2,12 +2,12 @@
 from app import build_opts, check_urls, public, safe_folder
 
 o = build_opts("video", 1080, "mp4", "/tmp/x")
-assert o["format"] == "bv*+ba/b" and o["merge_output_format"] == "mp4"
+assert o["format"] == "bv*+ba/b" and o["merge_output_format"] == "mp4/mkv"
 assert o["format_sort"] == ["res:1080", "ext:mp4:m4a", "vcodec:h264"]
 assert o["outtmpl"].startswith("/tmp/x/") and o["allowed_extractors"] == ["default", "-generic"]
 
 o = build_opts("video", None, "mkv", "/tmp/x")
-assert o["format_sort"] == []
+assert o["format_sort"] == ["res"]
 
 o = build_opts("audio", None, "mp3", "/tmp/x")
 assert o["format"] == "ba/b" and o["postprocessors"][0]["preferredcodec"] == "mp3"
@@ -45,6 +45,12 @@ from app import JOBS
 JOBS.update({k: {"id": k, "stage": st} for k, st in [("a", "downloading"), ("b", "queued"), ("c", "queued")]})
 assert public(JOBS["b"])["ahead"] == 0 and public(JOBS["c"])["ahead"] == 1 and "ahead" not in public(JOBS["a"])
 JOBS.clear()
+from app import start_job
+try:  # imported without starting workers, as Vercel does: refuse instead of queueing forever
+    start_job({"urls": ["https://8.8.8.8/x"], "mode": "video", "format": "mp4"})
+    raise AssertionError("queued a job with no workers")
+except ValueError as e:
+    assert "Vercel" in str(e)
 print("all checks passed")
 
 from app import friendly
