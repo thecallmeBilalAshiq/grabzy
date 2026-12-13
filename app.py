@@ -36,6 +36,7 @@ VIDEO_CONTAINERS = {"mp4", "mkv", "webm"}
 AUDIO_FORMATS = {"mp3", "m4a", "opus", "flac", "wav", "aac", "vorbis"}
 JOBS = {}  # job_id -> dict; shortcut: in-memory, lost on restart; use Redis if you run several server processes
 QUEUE = queue.Queue()
+STARTED = threading.Event()  # set when workers run; serverless hosts (Vercel) import app.py without ever starting them
 
 
 class SilentLogger:
@@ -100,14 +101,14 @@ def build_opts(mode, quality, fmt, out_dir):
     """Map UI choices to yt-dlp options. quality: max height as int, or None for best."""
     if mode not in MODES:
         raise ValueError(f"bad mode {mode!r}")
-    tag = {"audio": "", "video": " %(height)sp", "video_only": " %(height)sp video-only"}[mode]
+    tag = {"audio": "", "video": "%(height& {}p|)s", "video_only": "%(height& {}p|)s video-only"}[mode]  # no "NAp" when unknown
     opts = {
         **BASE_OPTS,
         "outtmpl": str(Path(out_dir) / f"%(title).150B [%(id)s]{tag}.%(ext)s"),
         "noplaylist": True,  # we always pass single-video URLs
         "postprocessors": [{"key": "FFmpegMetadata"}],
     }
-    sort = [f"res:{quality}"] if quality else []
+    sort = [f"res:{quality}" if quality else "res"]  # resolution first, so "Best" never loses to codec or container
 
     if mode == "audio":
         if fmt not in AUDIO_FORMATS:
@@ -127,7 +128,7 @@ def build_opts(mode, quality, fmt, out_dir):
     opts["format_sort"] = sort
     if mode == "video":
         opts["format"] = "bv*+ba/b"
-        opts["merge_output_format"] = fmt
+        opts["merge_output_format"] = f"{fmt}/mkv"  # e.g. VP9+AAC can't merge into WebM; MKV holds anything, then converted below
     else:  # video_only
         opts["format"] = "bv/bv*"
     # Sites that serve one ready-made file (TikTok, Instagram) skip the merge, so convert the container here;
@@ -223,6 +224,8 @@ def run_job(job, urls, opts):
 
 
 def start_job(body):
+    if not STARTED.is_set():
+        raise ValueError("Downloads can't run on this host. Grabzy needs a server that stays on, not a serverless one like Vercel.")
     urls = [u for u in body.get("urls") or [] if isinstance(u, str)]
     if not urls:
         raise ValueError("Pick at least one video.")
@@ -340,5 +343,6 @@ if __name__ == "__main__":
     for _ in range(WORKERS):
         threading.Thread(target=worker, daemon=True).start()
     threading.Thread(target=janitor, daemon=True).start()
+    STARTED.set()
     print(f"Grabzy running at http://{'localhost' if HOST == '127.0.0.1' else HOST}:{PORT}")
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

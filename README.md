@@ -153,6 +153,8 @@ docker run -d -p 8000:8000 --name grabzy grabzy
 | `WORKERS` | `5` | Downloads that run at the same time |
 
 > **Note:** Some sites (YouTube especially) limit downloads from cloud data centers. Home and office connections work best.
+>
+> **Serverless hosts don't work.** Vercel, Netlify and Cloudflare Workers stop the server between requests and have no FFmpeg. Use Docker on a host that keeps it running (Render, Railway, Fly.io, a VPS), or your own computer.
 
 ## 🧠 How it works
 
