@@ -1,0 +1,47 @@
+"""Offline self-check. Run: .venv/bin/python test_app.py"""
+from app import build_opts, check_urls, public, safe_folder
+
+o = build_opts("video", 1080, "mp4", "/tmp/x")
+assert o["format"] == "bv*+ba/b" and o["merge_output_format"] == "mp4"
+assert o["format_sort"] == ["res:1080", "ext:mp4:m4a", "vcodec:h264"]
+assert o["outtmpl"].startswith("/tmp/x/") and o["allowed_extractors"] == ["default", "-generic"]
+
+o = build_opts("video", None, "mkv", "/tmp/x")
+assert o["format_sort"] == []
+
+o = build_opts("audio", None, "mp3", "/tmp/x")
+assert o["format"] == "ba/b" and o["postprocessors"][0]["preferredcodec"] == "mp3"
+
+o = build_opts("video_only", 720, "webm", "/tmp/x")
+assert o["format"] == "bv/bv*" and o["postprocessors"][0]["preferedformat"] == "webm"
+
+for bad in [("video", None, "exe"), ("audio", None, "mp4"), ("hack", None, "mp4")]:
+    try:
+        build_opts(*bad, "/tmp/x")
+        raise AssertionError(f"accepted {bad}")
+    except ValueError:
+        pass
+
+# The server must refuse links into its own machine or network.
+for bad in ["file:///etc/passwd", "http://127.0.0.1:8000/", "http://localhost/", "http://169.254.169.254/latest",
+            "http://10.0.0.1/", "http://[::1]/", "javascript:alert(1)", "notaurl"]:
+    try:
+        check_urls([bad])
+        raise AssertionError(f"accepted {bad}")
+    except ValueError:
+        pass
+check_urls(["https://8.8.8.8/watch"])  # a public IP literal passes without DNS
+
+assert safe_folder("../../etc/passwd") == "_.._etc_passwd"
+assert "/" not in safe_folder("a/b\\c") and safe_folder("..") == ""
+
+job = {"id": "x", "dir": "/secret", "file": "/secret/a.mp4", "finished_at": 1, "label": "a"}
+assert public(job) == {"id": "x", "label": "a", "ready": True}
+print("all checks passed")
+
+from app import friendly
+assert friendly("ERROR: No suitable extractor found for URL x").startswith("This website isn't supported")
+assert friendly("ERROR: [vimeo] 1: The web client only works when logged-in. Use --cookies").startswith("This video needs a login")
+assert friendly("ERROR: [youtube] abc: Video unavailable") == "This video is unavailable or was removed."
+assert friendly("ERROR: [youtube] abc: Something odd") == "Something odd"
+print("friendly errors ok")
