@@ -64,6 +64,8 @@ def friendly(err):
     msg = re.sub(r"\x1b\[[0-9;]*m", "", str(err))
     if "No suitable extractor" in msg or "Unsupported URL" in msg:
         return "This website isn't supported, or the link isn't a video page."
+    if "player response" in msg or "not a bot" in msg:  # YouTube blocks most cloud servers (Render, AWS...)
+        return "YouTube is blocking this server right now. Try again later, or run Grabzy on your own computer."
     if "--cookies" in msg or "logged-in" in msg or "Sign in" in msg:
         return "This video needs a login on its website, so it can't be downloaded."
     if "Private video" in msg or "private" in msg.lower() and "video" in msg.lower():
