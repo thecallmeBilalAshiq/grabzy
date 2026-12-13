@@ -250,9 +250,22 @@ This repository is public **for viewing only**. You may not use, copy, modify, h
 
 **Responsible use:** only download content you own or have permission to download, and respect each website's terms of service.
 
+
+## 👩‍💻 Developers
+
 <div align="center">
+
+<table>
+<tr>
+<td align="center" width="220">
+<a href="https://github.com/thecallmeBilalAshiq"><img src="https://github.com/thecallmeBilalAshiq.png?size=200" width="100" alt="Muhammad Bilal Ashiq"><br><b>Muhammad Bilal Ashiq</b></a><br>
+<sub>@thecallmeBilalAshiq</sub>
+</td>
+<td align="center" width="220">
+<a href="https://github.com/T-A-Y-Y-A-B-A"><img src="https://github.com/T-A-Y-Y-A-B-A.png?size=200" width="100" alt="Tayyaba Imtiaz"><br><b>Tayyaba Imtiaz</b></a><br>
+<sub>@T-A-Y-Y-A-B-A</sub>
+</td>
+</tr>
+</table>
+
 <br>
-
-Built with ❤️ by **[Muhammad Bilal](https://github.com/thecallmeBilalAshiq)** · Powered by [yt-dlp](https://github.com/yt-dlp/yt-dlp) & [FFmpeg](https://ffmpeg.org)
-
-</div>
