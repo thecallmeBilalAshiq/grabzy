@@ -60,4 +60,6 @@ assert friendly("ERROR: [youtube] abc: Video unavailable") == "This video is una
 assert friendly("ERROR: [youtube] abc: Something odd") == "Something odd"
 assert friendly("ERROR: Postprocessing: WARNING: unable to obtain file audio codec with ffprobe").startswith("This video has no sound")
 assert friendly("ERROR: Postprocessing: Conversion failed!").endswith("Try MP4.")
+assert friendly("ERROR: [youtube] x: Failed to extract any player response; please report this issue").startswith("YouTube is blocking")
+assert friendly("ERROR: [youtube] x: Sign in to confirm you\u2019re not a bot. Use --cookies").startswith("YouTube is blocking")
 print("friendly errors ok")
