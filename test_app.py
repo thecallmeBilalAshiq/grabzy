@@ -13,7 +13,11 @@ o = build_opts("audio", None, "mp3", "/tmp/x")
 assert o["format"] == "ba/b" and o["postprocessors"][0]["preferredcodec"] == "mp3"
 
 o = build_opts("video_only", 720, "webm", "/tmp/x")
-assert o["format"] == "bv/bv*" and o["postprocessors"][0]["preferedformat"] == "webm"
+assert o["format"] == "bv/bv*" and o["postprocessors"][0] == {"key": "FFmpegVideoConvertor", "preferedformat": "webm"}
+assert build_opts("video_only", None, "mp4", "/tmp/x")["postprocessors"][0]["key"] == "FFmpegVideoRemuxer"
+# WebM can't hold H.264 (Instagram, TikTok), so it's converted; other containers are only remuxed.
+assert build_opts("video", None, "webm", "/tmp/x")["postprocessors"][0]["key"] == "FFmpegVideoConvertor"
+assert build_opts("video", None, "mkv", "/tmp/x")["postprocessors"][0] == {"key": "FFmpegVideoRemuxer", "preferedformat": "mkv"}
 
 for bad in [("video", None, "exe"), ("audio", None, "mp4"), ("hack", None, "mp4")]:
     try:
@@ -37,6 +41,10 @@ assert "/" not in safe_folder("a/b\\c") and safe_folder("..") == ""
 
 job = {"id": "x", "dir": "/secret", "file": "/secret/a.mp4", "finished_at": 1, "label": "a"}
 assert public(job) == {"id": "x", "label": "a", "ready": True}
+from app import JOBS
+JOBS.update({k: {"id": k, "stage": st} for k, st in [("a", "downloading"), ("b", "queued"), ("c", "queued")]})
+assert public(JOBS["b"])["ahead"] == 0 and public(JOBS["c"])["ahead"] == 1 and "ahead" not in public(JOBS["a"])
+JOBS.clear()
 print("all checks passed")
 
 from app import friendly
@@ -44,4 +52,6 @@ assert friendly("ERROR: No suitable extractor found for URL x").startswith("This
 assert friendly("ERROR: [vimeo] 1: The web client only works when logged-in. Use --cookies").startswith("This video needs a login")
 assert friendly("ERROR: [youtube] abc: Video unavailable") == "This video is unavailable or was removed."
 assert friendly("ERROR: [youtube] abc: Something odd") == "Something odd"
+assert friendly("ERROR: Postprocessing: WARNING: unable to obtain file audio codec with ffprobe").startswith("This video has no sound")
+assert friendly("ERROR: Postprocessing: Conversion failed!").endswith("Try MP4.")
 print("friendly errors ok")

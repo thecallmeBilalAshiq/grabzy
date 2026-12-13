@@ -16,6 +16,7 @@ import threading
 import time
 import uuid
 import zipfile
+from itertools import takewhile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
@@ -26,7 +27,7 @@ HERE = Path(__file__).parent
 WORK_DIR = Path(tempfile.gettempdir()) / "grabzy"
 HOST = os.environ.get("HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", 8000))
-WORKERS = int(os.environ.get("WORKERS", 3))
+WORKERS = int(os.environ.get("WORKERS", 5))  # a 4K video can take minutes; enough slots that quick ones don't wait
 FILE_TTL = 3600  # seconds a finished file stays on the server before it's deleted
 MAX_ITEMS = 300  # most videos one job may contain; protects disk on a public server
 
@@ -66,6 +67,10 @@ def friendly(err):
         return "This video needs a login on its website, so it can't be downloaded."
     if "Private video" in msg or "private" in msg.lower() and "video" in msg.lower():
         return "This video is private."
+    if "unable to obtain file audio codec" in msg:
+        return "This video has no sound, so there's no music to save."
+    if "Conversion failed" in msg:
+        return "This video can't be converted to that format. Try MP4."
     if "unavailable" in msg.lower() or "removed" in msg.lower() or "HTTP Error 404" in msg:
         return "This video is unavailable or was removed."
     return re.sub(r"^.*?ERROR:\s*(\[[\w:]+\]\s*[\w-]+:\s*)?", "", msg, flags=re.S)[:300]
@@ -125,7 +130,10 @@ def build_opts(mode, quality, fmt, out_dir):
         opts["merge_output_format"] = fmt
     else:  # video_only
         opts["format"] = "bv/bv*"
-        opts["postprocessors"].insert(0, {"key": "FFmpegVideoRemuxer", "preferedformat": fmt})
+    # Sites that serve one ready-made file (TikTok, Instagram) skip the merge, so convert the container here;
+    # both steps skip files already in it. WebM only holds VP8/VP9/AV1, so H.264-only sources get re-encoded.
+    key = "FFmpegVideoConvertor" if fmt == "webm" else "FFmpegVideoRemuxer"
+    opts["postprocessors"].insert(0, {"key": key, "preferedformat": fmt})
     return opts
 
 
@@ -141,7 +149,10 @@ def get_info(url):
     check_urls([url])
     with yt_dlp.YoutubeDL({**BASE_OPTS, "extract_flat": "in_playlist", "skip_download": True}) as ydl:
         info = ydl.extract_info(url, download=False)
-    if info.get("_type") == "playlist":
+    entries = [e for e in info.get("entries") or [] if e]
+    # Real playlists list links to video pages. A multi-video post (Instagram carousel) lists the media files
+    # themselves, which can't be fetched on their own, so it's offered as one item that downloads them all.
+    if info.get("_type") == "playlist" and any(e.get("_type") in ("url", "url_transparent") for e in entries):
         return {
             "type": "playlist",
             "title": info.get("title") or "Playlist",
@@ -149,17 +160,17 @@ def get_info(url):
             "entries": [
                 {"title": e.get("title") or e.get("id"), "url": e.get("url") or e.get("webpage_url"),
                  "duration": e.get("duration"), "thumb": entry_thumb(e)}
-                for e in info.get("entries") or [] if e and (e.get("url") or e.get("webpage_url"))
+                for e in entries if e.get("url") or e.get("webpage_url")
             ],
         }
-    heights = sorted({f["height"] for f in info.get("formats") or []
+    heights = sorted({f["height"] for x in entries or [info] for f in x.get("formats") or []
                       if f.get("height") and f.get("vcodec") not in (None, "none")}, reverse=True)
     return {
         "type": "video",
         "title": info.get("title"),
         "url": info.get("webpage_url") or url,
         "site": info.get("extractor_key"),
-        "thumbnail": info.get("thumbnail"),
+        "thumbnail": info.get("thumbnail") or entry_thumb(entries[0] if entries else {}),
         "duration": info.get("duration"),
         "uploader": info.get("uploader") or info.get("channel"),
         "heights": heights,
@@ -185,10 +196,13 @@ def run_job(job, urls, opts):
     with yt_dlp.YoutubeDL(opts) as ydl:
         for url in urls:  # one at a time so a bad video doesn't kill the whole playlist
             job.update(percent=0, speed="", eta="", stage="downloading")
+            before = set(out.iterdir())
             try:
                 ydl.download([url])
             except Exception as e:  # yt-dlp raises DownloadError for private/removed videos etc.
                 job["errors"].append(friendly(e))
+                for p in set(out.iterdir()) - before:  # never hand over a half-made file (e.g. a silent .mp4 for MP3)
+                    p.unlink(missing_ok=True)
             job["done"] += 1
 
     files = sorted(p for p in out.iterdir() if p.is_file() and not p.name.endswith((".part", ".ytdl")))
@@ -196,7 +210,7 @@ def run_job(job, urls, opts):
         job["file"] = str(files[0])
     elif files:
         job["stage"] = "zipping"
-        zip_path = out / f"{safe_folder(job['folder']) or 'Grabzy'}.zip"
+        zip_path = out / f"{safe_folder(job['folder'] or job['label']) or 'Grabzy'}.zip"
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_STORED) as z:  # media is already compressed
             for f in files:
                 z.write(f, f.name)
@@ -229,7 +243,10 @@ def start_job(body):
 
 def public(job):
     """What the browser may see: never server paths."""
-    return {k: v for k, v in job.items() if k not in ("dir", "file", "finished_at")} | {"ready": bool(job.get("file"))}
+    extra = {"ready": bool(job.get("file"))}
+    if job.get("stage") == "queued":  # how many downloads are in line before this one
+        extra["ahead"] = sum(1 for j in takewhile(lambda j: j is not job, list(JOBS.values())) if j["stage"] == "queued")
+    return {k: v for k, v in job.items() if k not in ("dir", "file", "finished_at")} | extra
 
 
 def worker():
